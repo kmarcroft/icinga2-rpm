@@ -74,6 +74,21 @@ log "Found spec file: $(basename "$spec_file")"
 log "Scanning spec file for Fedora-specific markers (informational only):"
 grep -nE '%\{?fedora\}?|\.fc[0-9]+|%fedora|fedora-release' "$spec_file" || log "  none found"
 
+# --- Step 3b: replace the hardcoded Fedora BUILDROOT path with %{buildroot} -
+# Upstream's generated spec hardcodes DESTDIR/install paths such as
+# "%_topdir/BUILD/icinga2-<VERSION>-build/BUILDROOT", which only matches
+# %{buildroot} on Fedora's newer rpm layout. On EL9 the files then never land
+# in %{buildroot} and %files fails with "File not found". The path embeds the
+# version, so a static diff hunk breaks on every upstream release; rewrite it
+# with a version-agnostic pattern instead.
+buildroot_pattern='%_topdir/BUILD/[^/"[:space:]]+-build/BUILDROOT'
+if grep -qE "$buildroot_pattern" "$spec_file"; then
+  log "Rewriting $(grep -cE "$buildroot_pattern" "$spec_file") hardcoded Fedora BUILDROOT path line(s) to %{buildroot}"
+  sed -i -E "s#${buildroot_pattern}#%{buildroot}#g" "$spec_file"
+else
+  log "No hardcoded Fedora BUILDROOT paths found in spec file"
+fi
+
 # --- Step 4: apply the EL9 compatibility patch, if it contains real hunks ---
 # The combined patch file may carry hunks for both the spec file itself
 # (applied directly against $EXTRACT_DIR) and files inside the upstream
